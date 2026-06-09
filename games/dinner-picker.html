@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dinner Picker 🍽️ · Crush Games</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div class="bg-blobs" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+  </div>
+
+  <div class="topbar">
+    <a class="back-link" href="../index.html">&larr; Voltar</a>
+    <h1>Dinner Picker 🍽️</h1>
+  </div>
+
+  <main class="game-layout">
+    <section class="wheel-panel">
+      <div class="wheel-stage">
+        <div class="wheel-pointer">🔻</div>
+        <canvas id="wheel" width="440" height="440"></canvas>
+      </div>
+      <button id="spinBtn" class="spin-btn">Girar! 🎯</button>
+      <p id="result" class="result">Gire a roleta pra decidir o jantar 😋</p>
+    </section>
+
+    <aside class="manage-panel">
+      <h2>Opções</h2>
+      <p class="hint">Adicione, edite ou remova as categorias da roleta.</p>
+
+      <form id="addForm" class="add-row">
+        <input id="newOption" type="text" placeholder="Nova opção…" maxlength="40" autocomplete="off" />
+        <button type="submit" title="Adicionar">+</button>
+      </form>
+
+      <ul id="optionsList" class="options-list"></ul>
+
+      <div class="manage-actions">
+        <button id="resetBtn" type="button">↩︎ Restaurar padrão</button>
+      </div>
+    </aside>
+  </main>
+
+  <script src="../js/dinner-picker.js"></script>
+</body>
+</html>
