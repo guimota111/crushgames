@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// App sem autenticação (uso privado do casal).
+// Estas regras liberam leitura e escrita APENAS na coleção de notas de comida.
+// Publique no Firebase Console: Firestore Database > Regras > Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /foodRatings/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
