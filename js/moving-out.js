@@ -1534,3 +1534,108 @@ onSnapshot(
 syncType();
 updateTotalPreview();
 renderWorksRows();
+
+/* ================= Pré-preenchimento vindo do coletor de anúncios ================= */
+
+// O userscript do Tampermonkey (tools/moving-out-scraper.user.js) lê o anúncio
+// da imobiliária e abre esta página já com os dados. Dois caminhos:
+//   • "#mo=<base64url do JSON>"  — anúncio sem foto, cabe na própria URL;
+//   • "#mo=wait"                 — com fotos: a URL não aguenta as imagens,
+//                                  então elas chegam por postMessage da aba do anúncio.
+// Nada é salvo automaticamente: o formulário só fica preenchido esperando revisão.
+
+function setFieldValue(id, value) {
+  const el = document.getElementById(id);
+  if (!el || value == null || value === "" || value === 0) return;
+  el.value = String(value);
+}
+
+function applyPrefill(data) {
+  if (!data || typeof data !== "object") return;
+
+  resetForm();
+
+  setFieldValue("name", data.name);
+  setFieldValue("address", data.address);
+  setFieldValue("url", data.url);
+  setFieldValue("rent", data.rent);
+  setFieldValue("purchasePrice", data.purchasePrice);
+  setFieldValue("condo", data.condo);
+  setFieldValue("iptu", data.iptu);
+  setFieldValue("otherFees", data.otherFees);
+  setFieldValue("area", data.area);
+  setFieldValue("bedrooms", data.bedrooms);
+  setFieldValue("bathrooms", data.bathrooms);
+  setFieldValue("parking", data.parking);
+  setFieldValue("paymentNotes", data.paymentNotes);
+  setFieldValue("notes", data.notes);
+
+  typeSelect.value = data.type === "compra" ? "compra" : "aluguel";
+
+  (Array.isArray(data.features) ? data.features : []).forEach((f) => {
+    const label = String(f).trim();
+    if (!label) return;
+    if (!FEATURES.includes(label) && !customFeatures.includes(label)) customFeatures.push(label);
+    selected.features.add(label);
+  });
+  (Array.isArray(data.payments) ? data.payments : []).forEach((p) => {
+    if (PAYMENTS.includes(p)) selected.payments.add(p);
+  });
+  renderFeaturePicker();
+  renderChipPicker(paymentChips, PAYMENTS, selected.payments);
+
+  addPrefillPhotos(data.photos);
+
+  syncType();
+  updateTotalPreview();
+  formTitle.textContent = "Novo imóvel (do anúncio)";
+  formStatus.textContent = "Peguei do anúncio ✨ Confere e completa o que faltou.";
+  document.querySelector(".mo-form-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// As fotos já vêm comprimidas pelo coletor, mas o orçamento do Firestore
+// continua valendo aqui — melhor cortar do que falhar na hora de salvar.
+function addPrefillPhotos(list) {
+  if (!Array.isArray(list)) return;
+  let ignored = 0;
+  list.forEach((src) => {
+    if (typeof src !== "string" || !src.startsWith("data:image/")) return;
+    if (photos.length >= MAX_PHOTOS || photosSize() + src.length > PHOTO_BUDGET) {
+      ignored++;
+      return;
+    }
+    photos.push(src);
+  });
+  renderPhotoStrip();
+  if (ignored) formStatus.textContent = ignored + " foto(s) ficaram de fora por limite de tamanho.";
+}
+
+(function initPrefill() {
+  const match = /^#mo=(.*)$/.exec(location.hash);
+  if (!match) return;
+  const token = match[1];
+  // Limpa a hash pra um F5 não repetir o preenchimento.
+  history.replaceState(null, "", location.pathname + location.search);
+
+  if (token === "wait") {
+    if (!window.opener) return;
+    window.addEventListener("message", (e) => {
+      // Só aceita da aba que abriu esta — o conteúdo vira formulário, não dado salvo.
+      if (e.source !== window.opener) return;
+      if (!e.data || e.data.source !== "moving-out-scraper") return;
+      applyPrefill(e.data.payload);
+      window.opener.postMessage({ source: "moving-out-site", ok: true }, "*");
+    });
+    formStatus.textContent = "Recebendo o anúncio…";
+    window.opener.postMessage({ source: "moving-out-site", ready: true }, "*");
+    return;
+  }
+
+  try {
+    const bin = atob(token.replace(/-/g, "+").replace(/_/g, "/"));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    applyPrefill(JSON.parse(new TextDecoder().decode(bytes)));
+  } catch (err) {
+    console.warn("prefill inválido", err);
+  }
+})();
