@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Moving Out 🏡 · Crush Games</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div class="bg-blobs" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+  </div>
+
+  <div class="topbar">
+    <a class="back-link" href="../index.html">&larr; Voltar</a>
+    <h1>Moving Out 🏡</h1>
+  </div>
+
+  <main class="mo-layout">
+    <!-- ============ FORMULÁRIO ============ -->
+    <aside class="mo-form-panel">
+      <div class="mo-form-head">
+        <h2 id="formTitle">Novo imóvel</h2>
+        <button type="button" id="cancelEditBtn" class="mo-cancel-edit" hidden>Cancelar</button>
+      </div>
+      <p class="hint">
+        Dá um <kbd>Ctrl</kbd>+<kbd>V</kbd> em qualquer lugar da página pra colar o print do anúncio 📸
+      </p>
+
+      <form id="propertyForm" autocomplete="off">
+        <!-- Fotos -->
+        <label class="photo-drop mo-drop" for="photoInput" id="photoDrop">
+          <span class="photo-placeholder">
+            <span class="photo-icon">📸</span>
+            <span>Cole um print (Ctrl+V), arraste ou toque para escolher</span>
+          </span>
+          <input id="photoInput" type="file" accept="image/*" multiple hidden />
+        </label>
+        <div id="photoStrip" class="mo-photo-strip"></div>
+
+        <!-- Identificação -->
+        <fieldset class="mo-section">
+          <legend>Identificação</legend>
+
+          <label class="field-label" for="name">Apelido do imóvel</label>
+          <input id="name" type="text" placeholder="Ex: Apê da Vila Mariana" maxlength="70" />
+
+          <label class="field-label" for="address">Localização <span class="opt">(bairro / endereço)</span></label>
+          <input id="address" type="text" placeholder="Ex: Rua X, 123 — Vila Mariana" maxlength="120" />
+
+          <label class="field-label" for="url">Link do anúncio <span class="opt">(opcional)</span></label>
+          <input id="url" type="url" placeholder="https://..." maxlength="400" />
+        </fieldset>
+
+        <!-- Valores -->
+        <fieldset class="mo-section">
+          <legend>Valores</legend>
+
+          <label class="field-label" for="type">Tipo</label>
+          <select id="type">
+            <option value="aluguel">Aluguel</option>
+            <option value="compra">Compra</option>
+          </select>
+
+          <div class="mo-grid-2">
+            <div>
+              <label class="field-label" for="rent" id="rentLabel">Aluguel (R$/mês)</label>
+              <input id="rent" type="text" inputmode="decimal" placeholder="2.500" />
+            </div>
+            <div>
+              <label class="field-label" for="condo">Condomínio (R$/mês)</label>
+              <input id="condo" type="text" inputmode="decimal" placeholder="650" />
+            </div>
+            <div>
+              <label class="field-label" for="iptu">IPTU (R$/mês)</label>
+              <input id="iptu" type="text" inputmode="decimal" placeholder="120" />
+            </div>
+            <div>
+              <label class="field-label" for="otherFees">Outras taxas (R$/mês)</label>
+              <input id="otherFees" type="text" inputmode="decimal" placeholder="Seguro, água…" />
+            </div>
+          </div>
+
+          <div id="purchaseRow" hidden>
+            <label class="field-label" for="purchasePrice">Valor de compra (R$)</label>
+            <input id="purchasePrice" type="text" inputmode="decimal" placeholder="480.000" />
+          </div>
+
+          <p class="mo-total-preview">Total por mês: <strong id="totalPreview">R$ 0</strong></p>
+        </fieldset>
+
+        <!-- Características -->
+        <fieldset class="mo-section">
+          <legend>O imóvel</legend>
+          <div class="mo-grid-2">
+            <div>
+              <label class="field-label" for="area">Área (m²)</label>
+              <input id="area" type="text" inputmode="decimal" placeholder="65" />
+            </div>
+            <div>
+              <label class="field-label" for="bedrooms">Quartos</label>
+              <input id="bedrooms" type="text" inputmode="numeric" placeholder="2" />
+            </div>
+            <div>
+              <label class="field-label" for="bathrooms">Banheiros</label>
+              <input id="bathrooms" type="text" inputmode="numeric" placeholder="1" />
+            </div>
+            <div>
+              <label class="field-label" for="parking">Vagas</label>
+              <input id="parking" type="text" inputmode="numeric" placeholder="1" />
+            </div>
+          </div>
+
+          <label class="field-label">Extras</label>
+          <div id="featureChips" class="mo-chip-picker"></div>
+          <div class="mo-add-chip">
+            <input id="customFeature" type="text" placeholder="Outra característica…" maxlength="40" />
+            <button type="button" id="addFeatureBtn" title="Adicionar">+</button>
+          </div>
+        </fieldset>
+
+        <!-- Pagamento -->
+        <fieldset class="mo-section">
+          <legend>Formas de pagamento / garantia</legend>
+          <div id="paymentChips" class="mo-chip-picker"></div>
+          <label class="field-label" for="paymentNotes">Detalhes <span class="opt">(opcional)</span></label>
+          <input id="paymentNotes" type="text" placeholder="Ex: 3 meses de caução, entrada de 20%…" maxlength="160" />
+        </fieldset>
+
+        <!-- Status -->
+        <fieldset class="mo-section">
+          <legend>Status</legend>
+          <select id="status"></select>
+        </fieldset>
+
+        <!-- Notas -->
+        <fieldset class="mo-section">
+          <legend>Notas de 1 a 10</legend>
+
+          <div class="mo-rating-field">
+            <span class="who gui">Minha nota <b id="guiValue">–</b></span>
+            <div id="guiScale" class="mo-scale gui"></div>
+          </div>
+          <div class="mo-rating-field">
+            <span class="who lara">Nota da Lara <b id="laraValue">–</b></span>
+            <div id="laraScale" class="mo-scale lara"></div>
+          </div>
+          <div class="mo-rating-field">
+            <span class="who local">Localização <b id="locationValue">–</b></span>
+            <div id="locationScale" class="mo-scale local"></div>
+          </div>
+
+          <label class="field-label" for="notes">Observações <span class="opt">(opcional)</span></label>
+          <textarea id="notes" rows="3" placeholder="O que vocês acharam, o que falta perguntar pro corretor…" maxlength="600"></textarea>
+        </fieldset>
+
+        <button id="submitBtn" type="submit" class="submit-btn">Salvar imóvel 🏡</button>
+        <p id="formStatus" class="form-status"></p>
+      </form>
+    </aside>
+
+    <!-- ============ LISTA / RANKING ============ -->
+    <section class="mo-list-panel">
+      <div class="mo-toolbar">
+        <div class="mo-toolbar-row">
+          <label class="mo-tool">
+            <span>Ordenar</span>
+            <select id="sortBy">
+              <option value="score">🏆 Melhor nota geral</option>
+              <option value="price">💸 Menor custo mensal</option>
+              <option value="area">📐 Maior área</option>
+              <option value="couple">💞 Nota do casal</option>
+              <option value="location">📍 Localização</option>
+              <option value="recent">🕒 Mais recentes</option>
+            </select>
+          </label>
+
+          <label class="mo-tool">
+            <span>Status</span>
+            <select id="filterStatus"></select>
+          </label>
+
+          <button type="button" id="weightsToggle" class="mo-weights-toggle">⚖️ Pesos</button>
+        </div>
+
+        <div id="weightsPanel" class="mo-weights" hidden>
+          <p class="hint">O quanto cada coisa vale no ranking. Ajusta do jeito de vocês 💞</p>
+          <div id="weightSliders"></div>
+          <button type="button" id="resetWeights" class="mo-reset-weights">Voltar ao padrão</button>
+        </div>
+      </div>
+
+      <div id="highlights" class="mo-highlights" hidden></div>
+      <div id="list" class="mo-list"></div>
+
+      <p id="emptyState" class="empty-note" hidden>
+        Nenhum imóvel ainda. Bora achar o cantinho de vocês? 🏡💞
+      </p>
+    </section>
+  </main>
+
+  <div id="lightbox" class="mo-lightbox" hidden>
+    <img id="lightboxImg" alt="Foto do imóvel" />
+  </div>
+
+  <script type="module" src="../js/moving-out.js"></script>
+</body>
+</html>
