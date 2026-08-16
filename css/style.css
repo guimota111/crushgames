@@ -13,6 +13,9 @@
 
 * { box-sizing: border-box; }
 
+/* O atributo hidden precisa vencer os display: grid/flex dos componentes. */
+[hidden] { display: none !important; }
+
 html, body { margin: 0; padding: 0; }
 
 body {
@@ -882,3 +885,105 @@ h1, h2, h3 { font-family: "Fredoka", "Poppins", sans-serif; }
 }
 .mo-lightbox[hidden] { display: none; }
 .mo-lightbox img { max-width: 100%; max-height: 100%; border-radius: 14px; box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.8); }
+
+/* ---------- Moving Out: endereço, trabalhos e mapa ---------- */
+.mo-address-row { display: flex; gap: 6px; }
+.mo-address-row input { flex: 1; min-width: 0; }
+.mo-address-row button {
+  flex: none;
+  width: 40px;
+  border: 1px solid rgba(124, 92, 255, 0.25);
+  background: #fff;
+  cursor: pointer;
+  border-radius: 12px;
+  font-size: 1rem;
+}
+.mo-address-row button:hover:not(:disabled) { background: rgba(124, 92, 255, 0.12); }
+.mo-address-row button:disabled { opacity: 0.5; cursor: wait; }
+.mo-geo-status { margin: 0; font-size: 0.75rem; color: var(--ink-soft); line-height: 1.4; }
+.mo-geo-status.ok { color: var(--purple); }
+
+.mo-work-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) 20px; gap: 8px; align-items: center; margin-bottom: 8px; }
+@media (max-width: 620px) { .mo-work-row { grid-template-columns: 1fr; } }
+.mo-work-row input {
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(124, 92, 255, 0.25);
+  font-family: inherit;
+  font-size: 0.85rem;
+  background: #fff;
+  color: var(--ink);
+  width: 100%;
+}
+.mo-work-row input:focus { outline: 2px solid var(--pink-soft); border-color: transparent; }
+.mo-work-pin { font-size: 0.95rem; text-align: center; }
+.mo-save-works {
+  margin-top: 4px;
+  border: none;
+  cursor: pointer;
+  background: linear-gradient(120deg, var(--pink), var(--purple));
+  color: #fff;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 9px 18px;
+  border-radius: 999px;
+}
+.mo-save-works:disabled { opacity: 0.6; cursor: wait; }
+
+.mo-commute { display: flex; flex-direction: column; gap: 3px; }
+.mo-commute-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  background: rgba(124, 92, 255, 0.07);
+  border-radius: 8px;
+  padding: 4px 9px;
+}
+.mo-commute-row b { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.mo-commute-none { margin: 0; font-size: 0.74rem; color: var(--ink-soft); opacity: 0.85; }
+
+.mo-map-panel {
+  background: var(--card);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mo-map { height: 560px; border-radius: 16px; overflow: hidden; background: rgba(124, 92, 255, 0.08); }
+@media (max-width: 620px) { .mo-map { height: 420px; } }
+.mo-map-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.mo-map-status { font-size: 0.8rem; color: var(--ink-soft); }
+
+/* Marcadores (o .mo-marker-wrap zera o fundo padrão do Leaflet) */
+.mo-marker-wrap { background: none; border: none; }
+.mo-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #fff;
+  border: 2px solid var(--purple);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-family: "Fredoka", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  box-shadow: 0 4px 10px -3px rgba(0, 0, 0, 0.45);
+}
+.mo-marker.top { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255, 93, 143, 0.25), 0 4px 10px -3px rgba(0, 0, 0, 0.45); }
+.mo-marker.out { opacity: 0.6; border-color: rgba(0, 0, 0, 0.25); }
+.mo-marker.work { background: linear-gradient(120deg, var(--pink), var(--purple)); color: #fff; border-color: #fff; }
+.mo-marker-score { color: var(--pink); }
+.mo-marker.work .mo-marker-score { color: #fff; }
+
+.mo-popup { font-family: "Poppins", sans-serif; font-size: 0.82rem; line-height: 1.5; }
+.mo-popup strong { font-family: "Fredoka", sans-serif; font-size: 0.95rem; }
+.mo-popup-sub { color: var(--pink); font-weight: 600; margin-bottom: 4px; }
+.mo-popup a { color: var(--purple); }

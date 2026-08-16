@@ -4,14 +4,17 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  setDoc,
   doc,
   onSnapshot,
   query,
   orderBy,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { haversineKm, geocode, routeDrive, loadLeaflet, formatKm, formatMin } from "./geo.js";
 
 const propertiesRef = collection(db, "properties");
+const settingsRef = doc(db, "movingOutSettings", "config");
 
 /* ================= Constantes ================= */
 
@@ -65,7 +68,14 @@ const WEIGHT_DEFS = [
   { id: "location", label: "📍 Localização", short: "📍 Local", def: 20 },
   { id: "price", label: "💸 Custo mensal", short: "💸 Custo", def: 25 },
   { id: "space", label: "📐 Espaço e cômodos", short: "📐 Espaço", def: 15 },
+  { id: "commute", label: "🚗 Perto do trabalho", short: "🚗 Trampo", def: 15 },
   { id: "extras", label: "✨ Extras", short: "✨ Extras", def: 5 }
+];
+
+// Os dois endereços de trabalho usados no cálculo de distância.
+const WORK_SLOTS = [
+  { id: "gui", def: "Trabalho do Gui" },
+  { id: "lara", def: "Trabalho da Lara" }
 ];
 
 const WEIGHTS_KEY = "crushgames.movingout.weights";
@@ -103,6 +113,20 @@ const weightsPanel = document.getElementById("weightsPanel");
 const weightSliders = document.getElementById("weightSliders");
 const resetWeights = document.getElementById("resetWeights");
 
+const worksToggle = document.getElementById("worksToggle");
+const worksPanel = document.getElementById("worksPanel");
+const worksRows = document.getElementById("worksRows");
+const saveWorks = document.getElementById("saveWorks");
+const worksStatus = document.getElementById("worksStatus");
+
+const viewToggle = document.getElementById("viewToggle");
+const mapPanel = document.getElementById("mapPanel");
+const mapStatus = document.getElementById("mapStatus");
+const locateAllBtn = document.getElementById("locateAllBtn");
+
+const geocodeBtn = document.getElementById("geocodeBtn");
+const geoStatus = document.getElementById("geoStatus");
+
 const listEl = document.getElementById("list");
 const highlightsEl = document.getElementById("highlights");
 const emptyState = document.getElementById("emptyState");
@@ -119,6 +143,12 @@ const ratings = { gui: 0, lara: 0, location: 0 };
 const selected = { features: new Set(), payments: new Set() };
 let customFeatures = [];
 let weights = loadWeights();
+
+// Coordenada do imóvel sendo editado no formulário.
+let formGeo = null;
+// Endereços de trabalho (vindos do Firestore, compartilhados entre os dois).
+let works = [];
+let mapVisible = false;
 
 /* ================= Helpers ================= */
 
@@ -209,11 +239,63 @@ function makeScale(values, invert) {
   };
 }
 
+/* ---------- Distância até os trabalhos ---------- */
+
+function configuredWorks() {
+  return works.filter((w) => w && isFinite(w.lat) && isFinite(w.lng));
+}
+
+function hasCoords(d) {
+  return d && isFinite(d.lat) && isFinite(d.lng);
+}
+
+// Identifica a rota salva: se o imóvel ou o trabalho mudarem de lugar,
+// a rota em cache deixa de valer.
+function commuteKey(d, work) {
+  return [d.lat, d.lng, work.lat, work.lng].map((n) => Number(n).toFixed(4)).join(",");
+}
+
+function distancesFor(d) {
+  const list = configuredWorks();
+  if (!list.length || !hasCoords(d)) return [];
+  return list.map((work) => {
+    const cached = d.commute && d.commute[work.id];
+    const drive = cached && cached.key === commuteKey(d, work) ? cached : null;
+    return { work, straight: haversineKm({ lat: d.lat, lng: d.lng }, work), drive };
+  });
+}
+
+function activeWeightDefs() {
+  const hasWork = configuredWorks().length > 0;
+  return WEIGHT_DEFS.filter((w) => w.id !== "commute" || hasWork);
+}
+
 function computeScores(items) {
   // A referência de comparação são os imóveis ainda na disputa.
   const pool = items.filter((i) => i.data.status !== "descartado");
   const ref = pool.length ? pool : items;
 
+  // Só usa distância de carro quando TODOS já têm rota calculada — misturar
+  // rota com linha reta no mesmo ranking favoreceria quem ainda não carregou.
+  const located = ref.filter((i) => hasCoords(i.data));
+  const useDrive =
+    configuredWorks().length > 0 &&
+    located.length > 0 &&
+    located.every((i) => {
+      const ds = distancesFor(i.data);
+      return ds.length && ds.every((x) => x.drive);
+    });
+
+  items.forEach((item) => {
+    const ds = distancesFor(item.data);
+    item.distances = ds;
+    item.useDrive = useDrive;
+    item.commuteKm = ds.length
+      ? ds.reduce((sum, x) => sum + (useDrive && x.drive ? x.drive.km : x.straight), 0) / ds.length
+      : 0;
+  });
+
+  const commuteScale = makeScale(ref.map((i) => i.commuteKm), true);
   const costScale = makeScale(ref.map((i) => monthlyTotal(i.data)), true);
   const areaScale = makeScale(ref.map((i) => parseNumber(i.data.area)), false);
   const bedScale = makeScale(ref.map((i) => parseNumber(i.data.bedrooms)), false);
@@ -224,7 +306,8 @@ function computeScores(items) {
     false
   );
 
-  const totalWeight = WEIGHT_DEFS.reduce((sum, w) => sum + (weights[w.id] || 0), 0) || 1;
+  const defs = activeWeightDefs();
+  const totalWeight = defs.reduce((sum, w) => sum + (weights[w.id] || 0), 0) || 1;
 
   items.forEach((item) => {
     const d = item.data;
@@ -239,11 +322,10 @@ function computeScores(items) {
       parkScale(parseNumber(d.parking)) * 0.1;
     const extras = extrasScale(Array.isArray(d.features) ? d.features.length : 0);
 
-    const parts = { couple, location, price, space, extras };
-    const weighted = WEIGHT_DEFS.reduce(
-      (sum, w) => sum + parts[w.id] * (weights[w.id] || 0),
-      0
-    );
+    const commute = commuteScale(item.commuteKm);
+
+    const parts = { couple, location, price, space, commute, extras };
+    const weighted = defs.reduce((sum, w) => sum + parts[w.id] * (weights[w.id] || 0), 0);
 
     item.parts = parts;
     item.score = Math.round((weighted / totalWeight) * 10);
@@ -521,7 +603,7 @@ STATUSES.forEach((s) => {
 
 function renderWeights() {
   weightSliders.innerHTML = "";
-  WEIGHT_DEFS.forEach((w) => {
+  activeWeightDefs().forEach((w) => {
     const row = document.createElement("div");
     row.className = "mo-weight-row";
 
@@ -567,6 +649,336 @@ resetWeights.addEventListener("click", () => {
   renderWeights();
   render();
 });
+
+/* ================= Trabalhos, distâncias e mapa ================= */
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function renderWorksRows() {
+  worksRows.innerHTML = "";
+  WORK_SLOTS.forEach((slot) => {
+    const saved = works.find((w) => w.id === slot.id) || {};
+    const row = document.createElement("div");
+    row.className = "mo-work-row";
+
+    const label = document.createElement("input");
+    label.type = "text";
+    label.id = "workLabel-" + slot.id;
+    label.maxLength = 30;
+    label.placeholder = slot.def;
+    label.value = saved.label || "";
+
+    const address = document.createElement("input");
+    address.type = "text";
+    address.id = "workAddress-" + slot.id;
+    address.maxLength = 140;
+    address.placeholder = "Endereço (rua, número, cidade)";
+    address.value = saved.address || "";
+
+    const pin = document.createElement("span");
+    pin.className = "mo-work-pin";
+    pin.textContent = isFinite(saved.lat) ? "📍" : "";
+    pin.title = saved.display || "";
+
+    row.appendChild(label);
+    row.appendChild(address);
+    row.appendChild(pin);
+    worksRows.appendChild(row);
+  });
+}
+
+worksToggle.addEventListener("click", () => {
+  worksPanel.hidden = !worksPanel.hidden;
+  worksToggle.classList.toggle("on", !worksPanel.hidden);
+});
+
+saveWorks.addEventListener("click", async () => {
+  saveWorks.disabled = true;
+  worksStatus.textContent = "Localizando…";
+  const next = [];
+  try {
+    for (const slot of WORK_SLOTS) {
+      const label = document.getElementById("workLabel-" + slot.id).value.trim() || slot.def;
+      const address = document.getElementById("workAddress-" + slot.id).value.trim();
+      if (!address) continue;
+
+      const prev = works.find((w) => w.id === slot.id);
+      if (prev && prev.address === address && isFinite(prev.lat)) {
+        next.push({ ...prev, label });
+        continue;
+      }
+      const hit = await geocode(address);
+      if (!hit) {
+        worksStatus.textContent = 'Não achei "' + address + '". Tenta com rua, número e cidade.';
+        return;
+      }
+      next.push({ id: slot.id, label, address, lat: hit.lat, lng: hit.lng, display: hit.display });
+      await sleep(1100); // política de uso do Nominatim: 1 busca por segundo
+    }
+    await setDoc(settingsRef, { works: next, updatedAt: serverTimestamp() });
+    worksStatus.textContent = next.length ? "Salvo! 📍" : "Nenhum endereço preenchido.";
+    setTimeout(() => (worksStatus.textContent = ""), 2500);
+  } catch (err) {
+    console.error(err);
+    worksStatus.textContent = "Não deu pra localizar agora. Tenta de novo em instantes.";
+  } finally {
+    saveWorks.disabled = false;
+  }
+});
+
+/* ---------- Fila de rotas (distância de carro) ---------- */
+const routeQueue = [];
+const routeFailed = new Set();
+let routeRunning = false;
+
+function ensureRoutes() {
+  const list = configuredWorks();
+  if (!list.length) return;
+  allItems.forEach((item) => {
+    const d = item.data;
+    if (!hasCoords(d) || d.status === "descartado") return;
+    list.forEach((work) => {
+      const cached = d.commute && d.commute[work.id];
+      if (cached && cached.key === commuteKey(d, work)) return;
+      const token = item.id + "|" + work.id + "|" + commuteKey(d, work);
+      if (routeFailed.has(token) || routeQueue.some((r) => r.token === token)) return;
+      routeQueue.push({ token, id: item.id, d, work });
+    });
+  });
+  runRouteQueue();
+}
+
+async function runRouteQueue() {
+  if (routeRunning) return;
+  routeRunning = true;
+  while (routeQueue.length) {
+    const job = routeQueue.shift();
+    try {
+      const r = await routeDrive({ lat: job.d.lat, lng: job.d.lng }, job.work);
+      if (!r) throw new Error("sem rota");
+      const item = allItems.find((i) => i.id === job.id);
+      const current = (item && item.data.commute) || job.d.commute || {};
+      await updateDoc(doc(db, "properties", job.id), {
+        commute: {
+          ...current,
+          [job.work.id]: { km: r.km, min: r.min, key: commuteKey(job.d, job.work) }
+        }
+      });
+    } catch (err) {
+      // Sem rota agora: registra pra não ficar tentando em loop nesta sessão.
+      routeFailed.add(job.token);
+      console.warn("rota indisponível", err);
+    }
+    await sleep(400);
+  }
+  routeRunning = false;
+}
+
+/* ---------- Geocodificação do formulário ---------- */
+
+async function resolveFormGeo(address) {
+  if (!address) {
+    formGeo = null;
+    return null;
+  }
+  if (formGeo && formGeo.address === address && isFinite(formGeo.lat)) return formGeo;
+  const hit = await geocode(address);
+  if (!hit) return null;
+  formGeo = { address, lat: hit.lat, lng: hit.lng, display: hit.display };
+  return formGeo;
+}
+
+geocodeBtn.addEventListener("click", async () => {
+  const address = document.getElementById("address").value.trim();
+  if (!address) {
+    geoStatus.textContent = "Escreve o endereço primeiro.";
+    return;
+  }
+  geocodeBtn.disabled = true;
+  geoStatus.textContent = "Procurando…";
+  try {
+    const hit = await resolveFormGeo(address);
+    geoStatus.textContent = hit
+      ? "📍 " + hit.display
+      : "Não achei esse endereço. Tenta incluir a cidade.";
+    geoStatus.classList.toggle("ok", !!hit);
+  } catch (err) {
+    console.error(err);
+    geoStatus.textContent = "Busca indisponível agora.";
+    geoStatus.classList.remove("ok");
+  } finally {
+    geocodeBtn.disabled = false;
+  }
+});
+
+/* ---------- Mapa ---------- */
+
+let map = null;
+let markerLayer = null;
+let lastRendered = [];
+
+// Uma promessa única: se o toggle e um snapshot pedirem o mapa ao mesmo tempo,
+// os dois esperam a mesma inicialização em vez de criar dois mapas no container.
+let mapPromise = null;
+
+function ensureMap() {
+  if (mapPromise) return mapPromise;
+  mapPromise = (async () => {
+    mapStatus.textContent = "Carregando o mapa…";
+    const L = await loadLeaflet();
+    map = L.map("map", { scrollWheelZoom: true }).setView([-23.5505, -46.6333], 11);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+    markerLayer = L.layerGroup().addTo(map);
+    mapStatus.textContent = "";
+    return L;
+  })().catch((err) => {
+    mapPromise = null; // deixa tentar de novo depois
+    throw err;
+  });
+  return mapPromise;
+}
+
+function popupHtml(item) {
+  const d = item.data;
+  const lines = (item.distances || [])
+    .map(
+      (x) =>
+        "<div>" +
+        escapeHtml(x.work.label || "Trabalho") +
+        ": " +
+        (x.drive
+          ? "🚗 " + formatKm(x.drive.km) + " · " + formatMin(x.drive.min)
+          : "📏 " + formatKm(x.straight)) +
+        "</div>"
+    )
+    .join("");
+  return (
+    '<div class="mo-popup">' +
+    "<strong>" + escapeHtml(d.name) + "</strong>" +
+    '<div class="mo-popup-sub">' + item.score + "/100" +
+    (item.total ? " · " + money(item.total) + "/mês" : "") + "</div>" +
+    lines +
+    '<a href="https://www.google.com/maps/search/?api=1&query=' +
+    d.lat + "," + d.lng +
+    '" target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>' +
+    "</div>"
+  );
+}
+
+async function renderMap() {
+  if (!mapVisible) return;
+  let L;
+  try {
+    L = await ensureMap();
+  } catch (err) {
+    mapStatus.textContent = err.message || "Não deu pra carregar o mapa.";
+    return;
+  }
+
+  markerLayer.clearLayers();
+  const bounds = [];
+  const medals = ["🥇", "🥈", "🥉"];
+
+  let rank = 0;
+  lastRendered.forEach((item) => {
+    const d = item.data;
+    const out = d.status === "descartado";
+    const position = out ? null : rank++;
+    const badge = out ? "🚫" : medals[position] || position + 1 + "º";
+    if (!hasCoords(d)) return;
+
+    const icon = L.divIcon({
+      className: "mo-marker-wrap",
+      html:
+        '<div class="mo-marker' + (position === 0 ? " top" : "") + (out ? " out" : "") + '">' +
+        '<span class="mo-marker-rank">' + badge + "</span>" +
+        '<span class="mo-marker-score">' + item.score + "</span>" +
+        "</div>",
+      iconSize: [58, 26],
+      iconAnchor: [29, 26]
+    });
+    L.marker([d.lat, d.lng], { icon, title: d.name })
+      .bindPopup(popupHtml(item))
+      .addTo(markerLayer);
+    bounds.push([d.lat, d.lng]);
+  });
+
+  configuredWorks().forEach((work) => {
+    const icon = L.divIcon({
+      className: "mo-marker-wrap",
+      html: '<div class="mo-marker work">💼 ' + escapeHtml(work.label || "Trabalho") + "</div>"
+    });
+    L.marker([work.lat, work.lng], { icon, title: work.label })
+      .bindPopup("<strong>💼 " + escapeHtml(work.label || "Trabalho") + "</strong><br>" + escapeHtml(work.display || work.address || ""))
+      .addTo(markerLayer);
+    bounds.push([work.lat, work.lng]);
+  });
+
+  if (bounds.length > 1) map.fitBounds(bounds, { padding: [40, 40] });
+  else if (bounds.length === 1) map.setView(bounds[0], 15);
+
+  const semCoord = lastRendered.filter((i) => !hasCoords(i.data)).length;
+  mapStatus.textContent = semCoord
+    ? semCoord + (semCoord > 1 ? " imóveis sem coordenada" : " imóvel sem coordenada")
+    : "";
+  setTimeout(() => map.invalidateSize(), 60);
+}
+
+viewToggle.addEventListener("click", async () => {
+  mapVisible = !mapVisible;
+  mapPanel.hidden = !mapVisible;
+  listEl.hidden = mapVisible;
+  viewToggle.textContent = mapVisible ? "📋 Lista" : "🗺 Mapa";
+  viewToggle.classList.toggle("on", mapVisible);
+  if (mapVisible) await renderMap();
+});
+
+locateAllBtn.addEventListener("click", async () => {
+  const pending = allItems.filter((i) => !hasCoords(i.data) && (i.data.address || "").trim());
+  if (!pending.length) {
+    mapStatus.textContent = "Todos já estão no mapa 🎉";
+    return;
+  }
+  locateAllBtn.disabled = true;
+  let ok = 0;
+  for (const item of pending) {
+    mapStatus.textContent = "Localizando " + item.data.name + "…";
+    try {
+      const hit = await geocode(item.data.address);
+      if (hit) {
+        await updateDoc(doc(db, "properties", item.id), {
+          lat: hit.lat,
+          lng: hit.lng,
+          geoAddress: item.data.address,
+          geoDisplay: hit.display
+        });
+        ok++;
+      }
+    } catch (err) {
+      console.warn(err);
+    }
+    await sleep(1100);
+  }
+  mapStatus.textContent = ok + " de " + pending.length + " localizados.";
+  locateAllBtn.disabled = false;
+});
+
+/* ---------- Configuração compartilhada (endereços de trabalho) ---------- */
+onSnapshot(
+  settingsRef,
+  (snap) => {
+    const data = snap && typeof snap.data === "function" ? snap.data() : null;
+    works = data && Array.isArray(data.works) ? data.works : [];
+    renderWorksRows();
+    renderWeights();
+    render();
+    ensureRoutes();
+  },
+  (err) => console.warn("configuração indisponível", err)
+);
 
 /* ================= Salvar / editar ================= */
 
@@ -629,6 +1041,28 @@ form.addEventListener("submit", async (e) => {
   }
 
   submitBtn.disabled = true;
+
+  // Resolve a coordenada do endereço (pro mapa e pra distância do trabalho).
+  // Se a busca falhar, salva mesmo assim — o imóvel não pode se perder por isso.
+  if (data.address) {
+    formStatus.textContent = "Localizando o endereço…";
+    try {
+      const hit = await resolveFormGeo(data.address);
+      if (hit) {
+        data.lat = hit.lat;
+        data.lng = hit.lng;
+        data.geoAddress = hit.address;
+        data.geoDisplay = hit.display;
+      }
+    } catch (err) {
+      console.warn("geocodificação indisponível", err);
+    }
+  } else {
+    data.lat = null;
+    data.lng = null;
+    data.geoAddress = "";
+  }
+
   formStatus.textContent = "Salvando…";
   try {
     if (editingId) {
@@ -658,6 +1092,9 @@ form.addEventListener("submit", async (e) => {
 function resetForm() {
   form.reset();
   editingId = null;
+  formGeo = null;
+  geoStatus.textContent = "";
+  geoStatus.classList.remove("ok");
   photos = [];
   renderPhotoStrip();
   selected.features.clear();
@@ -719,6 +1156,13 @@ function startEdit(id, d) {
   photos = Array.isArray(d.photos) ? d.photos.slice() : [];
   renderPhotoStrip();
 
+  // Reaproveita a coordenada já salva enquanto o endereço não mudar.
+  formGeo = hasCoords(d)
+    ? { address: d.geoAddress || d.address || "", lat: d.lat, lng: d.lng, display: d.geoDisplay || "" }
+    : null;
+  geoStatus.textContent = formGeo ? "📍 " + (formGeo.display || "coordenada salva") : "";
+  geoStatus.classList.toggle("ok", !!formGeo);
+
   formTitle.textContent = "Editando imóvel";
   submitBtn.textContent = "Salvar alterações ✨";
   cancelEditBtn.hidden = false;
@@ -739,10 +1183,36 @@ function chipsHtml(list, extraClass) {
   );
 }
 
+function distancesHtml(item) {
+  if (!item.distances || !item.distances.length) {
+    if (configuredWorks().length && !hasCoords(item.data) && (item.data.address || "").trim()) {
+      return '<p class="mo-commute-none">📍 sem coordenada — abra o mapa e toque em “Localizar os que faltam”</p>';
+    }
+    return "";
+  }
+  return (
+    '<div class="mo-commute">' +
+    item.distances
+      .map(
+        (x) =>
+          '<div class="mo-commute-row"><span>' +
+          escapeHtml(x.work.label || "Trabalho") +
+          "</span><b>" +
+          (x.drive
+            ? "🚗 " + formatKm(x.drive.km) + " · " + formatMin(x.drive.min)
+            : "📏 " + formatKm(x.straight) + " reto")
+          + "</b></div>"
+      )
+      .join("") +
+    "</div>"
+  );
+}
+
 function barsHtml(parts) {
   return (
     '<div class="mo-bars">' +
-    WEIGHT_DEFS.filter((w) => weights[w.id] > 0)
+    activeWeightDefs()
+      .filter((w) => weights[w.id] > 0)
       .map((w) => {
         const value = parts[w.id];
         return (
@@ -836,6 +1306,8 @@ function renderCard(item, rankIndex) {
       (specs ? '<p class="mo-specs">' + specs +
         (pricePerM2 ? ' <span class="mo-perm2">· ' + money(pricePerM2) + "/m²</span>" : "") +
         "</p>" : "") +
+
+      distancesHtml(item) +
 
       '<div class="mo-ratings">' +
         '<span class="who gui">Gui <b>' + (d.guiRating || "–") + "</b></span>" +
@@ -1012,6 +1484,7 @@ function render() {
     return ad - bd;
   });
 
+  lastRendered = items;
   listEl.innerHTML = "";
   if (!items.length) {
     emptyState.hidden = false;
@@ -1019,6 +1492,7 @@ function render() {
       ? "Nenhum imóvel com esse filtro."
       : "Nenhum imóvel ainda. Bora achar o cantinho de vocês? 🏡💞";
     highlightsEl.hidden = true;
+    if (mapVisible) renderMap();
     return;
   }
   emptyState.hidden = true;
@@ -1031,6 +1505,7 @@ function render() {
   });
 
   renderHighlights(allItems);
+  if (mapVisible) renderMap();
 }
 
 sortBy.addEventListener("change", render);
@@ -1044,6 +1519,7 @@ onSnapshot(
   (snap) => {
     allItems = snap.docs.map((docSnap) => ({ id: docSnap.id, data: docSnap.data() }));
     render();
+    ensureRoutes();
   },
   (err) => {
     console.error(err);
@@ -1057,3 +1533,4 @@ onSnapshot(
 
 syncType();
 updateTotalPreview();
+renderWorksRows();

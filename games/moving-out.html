@@ -50,7 +50,11 @@
           <input id="name" type="text" placeholder="Ex: Apê da Vila Mariana" maxlength="70" />
 
           <label class="field-label" for="address">Localização <span class="opt">(bairro / endereço)</span></label>
-          <input id="address" type="text" placeholder="Ex: Rua X, 123 — Vila Mariana" maxlength="120" />
+          <div class="mo-address-row">
+            <input id="address" type="text" placeholder="Ex: Rua X, 123 — Vila Mariana" maxlength="120" />
+            <button type="button" id="geocodeBtn" title="Localizar no mapa">🔍</button>
+          </div>
+          <p id="geoStatus" class="mo-geo-status"></p>
 
           <label class="field-label" for="url">Link do anúncio <span class="opt">(opcional)</span></label>
           <input id="url" type="url" placeholder="https://..." maxlength="400" />
@@ -185,6 +189,18 @@
           </label>
 
           <button type="button" id="weightsToggle" class="mo-weights-toggle">⚖️ Pesos</button>
+          <button type="button" id="worksToggle" class="mo-weights-toggle">💼 Trabalhos</button>
+          <button type="button" id="viewToggle" class="mo-weights-toggle">🗺 Mapa</button>
+        </div>
+
+        <div id="worksPanel" class="mo-weights" hidden>
+          <p class="hint">
+            Os endereços de trabalho de vocês. Com eles, cada imóvel mostra a distância —
+            e o ranking passa a considerar isso também.
+          </p>
+          <div id="worksRows"></div>
+          <button type="button" id="saveWorks" class="mo-save-works">Salvar e localizar 📍</button>
+          <p id="worksStatus" class="form-status"></p>
         </div>
 
         <div id="weightsPanel" class="mo-weights" hidden>
@@ -195,6 +211,15 @@
       </div>
 
       <div id="highlights" class="mo-highlights" hidden></div>
+
+      <div id="mapPanel" class="mo-map-panel" hidden>
+        <div id="map" class="mo-map"></div>
+        <div class="mo-map-foot">
+          <span id="mapStatus" class="mo-map-status"></span>
+          <button type="button" id="locateAllBtn" class="mo-foot-btn">📍 Localizar os que faltam</button>
+        </div>
+      </div>
+
       <div id="list" class="mo-list"></div>
 
       <p id="emptyState" class="empty-note" hidden>

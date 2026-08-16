@@ -14,5 +14,10 @@ service cloud.firestore {
     match /properties/{docId} {
       allow read, write: if true;
     }
+
+    // Moving Out — configuração compartilhada (endereços de trabalho)
+    match /movingOutSettings/{docId} {
+      allow read, write: if true;
+    }
   }
 }
