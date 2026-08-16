@@ -1,12 +1,18 @@
 // ==UserScript==
 // @name         Moving Out · Coletor de anúncios
 // @namespace    https://guimota111.github.io/crushgames/
-// @version      1.0.0
+// @version      1.1.0
 // @description  Lê o anúncio do imóvel (preços, cômodos, área, fotos) e abre o Moving Out já preenchido
 // @author       Gui & Lara
-// @match        *://*/*
+// @match        *://*.dfimoveis.com.br/*
+// @match        *://*.quintoandar.com.br/*
+// @match        *://*.zapimoveis.com.br/*
+// @match        *://*.vivareal.com.br/*
+// @match        *://*.imovelweb.com.br/*
+// @match        *://*.wimoveis.com.br/*
+// @match        *://*.chavesnamao.com.br/*
+// @match        *://*.olx.com.br/*
 // @exclude      *://guimota111.github.io/crushgames/*
-// @exclude      *://localhost/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
@@ -108,10 +114,43 @@
     return 0;
   }
 
+  // Blocos que não são ESTE anúncio: cards de "imóveis semelhantes", rodapé,
+  // menu. No DFImóveis os semelhantes usam .price/.valu-cont — sem excluir,
+  // o preço lido acaba sendo o do apartamento do vizinho.
+  const NOISE =
+    ".price, .valu-cont, footer, nav, [class*='similar'], [class*='semelhant'], " +
+    "[class*='relacionad'], [class*='recomend'], [class*='carousel'], [class*='slider']";
+
+  // Valor em R$ a partir de um rótulo, andando pelo DOM em vez de adivinhar por
+  // linhas: fica com o MENOR elemento que contém rótulo e valor juntos, que é o
+  // que cola um no outro ("Valor do imóvel: R$ 3.450").
+  function moneyByLabel(labelRe, avoidRe) {
+    const nodes = document.querySelectorAll(
+      "div,section,li,p,span,td,th,strong,b,h1,h2,h3,h4,label,dd,dt"
+    );
+    let best = 0;
+    let bestLen = Infinity;
+    for (const el of nodes) {
+      const text = clean(el.innerText || "");
+      if (!text || text.length > 200 || text.length >= bestLen) continue;
+      if (!labelRe.test(text)) continue;
+      if (avoidRe && avoidRe.test(text)) continue;
+      if (el.closest(NOISE)) continue;
+      const m = text.match(/R\$\s*([\d.,]+)/i);
+      if (!m) continue;
+      const value = parseMoney(m[1]);
+      if (value) {
+        best = value;
+        bestLen = text.length;
+      }
+    }
+    return best;
+  }
+
   // O número tem que estar COLADO no rótulo — "3 Quartos", "Quartos: 3" — ou
   // sozinho numa linha vizinha. Pegar o primeiro número da linha erra feio:
   // "AOS 01 Bloco D · 120 m²" virava 1 m².
-  function numberNear(lines, labelRe, max) {
+  function numberNear(lines, labelRe, max, avoidRe) {
     const limit = max || 99;
     const val = (raw) => {
       const n = parseMoney(raw);
@@ -124,6 +163,7 @@
 
     for (let i = 0; i < lines.length; i++) {
       if (!labelRe.test(lines[i])) continue;
+      if (avoidRe && avoidRe.test(lines[i])) continue;
       const m = lines[i].match(before) || lines[i].match(after);
       if (m && val(m[1])) return val(m[1]);
       // Layout de card: rótulo numa linha, número sozinho na de cima ou de baixo.
@@ -481,32 +521,50 @@
     const type = saysRent || !saysBuy ? "aluguel" : "compra";
 
     /* ----- valores ----- */
-    const avoidTotal = /total|somando|com tudo|pacote|valor total/i;
+    const avoidTotal = /total|somando|com tudo|pacote|valor total|por m²|\/m²|estimad/i;
+    // No DFImóveis o valor mensal aparece como "Valor do imóvel" — só vale como
+    // aluguel quando o anúncio é de locação; na venda esse rótulo é o preço.
+    const rentLabel =
+      type === "aluguel"
+        ? /alugu?el|loca[çc][ãa]o|valor do im[óo]vel/i
+        : /alugu?el|loca[çc][ãa]o/i;
+
     let rent =
-      moneyNear(lines, /alugu?el|loca[çc][ãa]o/i, avoidTotal) ||
+      moneyByLabel(rentLabel, avoidTotal) ||
+      moneyNear(lines, rentLabel, avoidTotal) ||
       fromStates(/^(rentalprice|rentaltotalprice|valoraluguel|rentvalue|aluguel)$/i);
     let purchasePrice =
       type === "compra"
-        ? moneyNear(lines, /venda|valor do im[óo]vel|pre[çc]o/i, avoidTotal) ||
+        ? moneyByLabel(/venda|valor do im[óo]vel|pre[çc]o/i, avoidTotal) ||
+          moneyNear(lines, /venda|valor do im[óo]vel|pre[çc]o/i, avoidTotal) ||
           firstNumber(offer.price) ||
           fromStates(/^(salepricce|saleprice|valorvenda|sellingprice|price)$/i)
         : 0;
 
     if (!rent && type === "aluguel") rent = firstNumber(offer.price);
 
+    const condoLabel = /cond(?:om[íi]nio|o)\b/i;
     const condo =
-      moneyNear(lines, /cond(?:om[íi]nio|o)\b/i, avoidTotal) ||
+      moneyByLabel(condoLabel, avoidTotal) ||
+      moneyNear(lines, condoLabel, avoidTotal) ||
       fromStates(/^(condominiumfee|condofee|condominium|valorcondominio|condominio)$/i);
     const iptu =
+      moneyByLabel(/\biptu\b/i, avoidTotal) ||
       moneyNear(lines, /\biptu\b/i, avoidTotal) ||
       fromStates(/^(iptu|iptuvalue|valoriptu|iptuprice)$/i);
-    const otherFees =
-      moneyNear(lines, /seguro inc[êe]ndio|taxa de servi[çc]o|taxa mensal/i, avoidTotal) || 0;
+    const feeLabel = /seguro inc[êe]ndio|taxa de servi[çc]o|taxa mensal/i;
+    const otherFees = moneyByLabel(feeLabel, avoidTotal) || moneyNear(lines, feeLabel, avoidTotal);
 
     /* ----- cômodos ----- */
     const area =
       firstNumber(listing.floorSize && listing.floorSize.value) ||
-      numberNear(lines, /m²|m2\b|[áa]rea (?:[úu]til|privativa|total|constru[íi]da)/i, 3000) ||
+      // "Valor R$/m²: 57" tem "m²" e um número — sem o avoid, virava área.
+      numberNear(
+        lines,
+        /m²|m2\b|[áa]rea (?:[úu]til|privativa|total|constru[íi]da)/i,
+        3000,
+        /R\$|pre[çc]o|valor/i
+      ) ||
       fromStates(/^(usablearea|usableareas|areautil|totalarea|floorsize|area)$/i);
     const bedrooms =
       firstNumber(listing.numberOfRooms || listing.numberOfBedrooms) ||
