@@ -61,21 +61,24 @@
 
   /* ---------------- Texto da página ---------------- */
 
-  function textRoot() {
+  // Palavras-chave (extras, garantias) saem do miolo da página, pra não pescar
+  // "financiamento" do rodapé. Já os números saem do body inteiro: em vários
+  // portais — DFImóveis entre eles — o preço fica num cabeçalho fora do <main>.
+  function contentRoot() {
     return document.querySelector("main, [role='main'], article") || document.body;
   }
 
   function pageText() {
-    return clean(textRoot().innerText || "").slice(0, 60000);
+    return clean(contentRoot().innerText || "").slice(0, 60000);
   }
 
   function pageLines() {
-    return (textRoot().innerText || "")
+    return (document.body.innerText || "")
       .replace(/ /g, " ")
       .split(/\n+/)
       .map((s) => s.trim())
       .filter(Boolean)
-      .slice(0, 1200);
+      .slice(0, 1500);
   }
 
   // Procura um valor em R$ perto de um rótulo. Os portais variam muito:
@@ -105,15 +108,28 @@
     return 0;
   }
 
-  function numberNear(lines, labelRe) {
-    for (const line of lines) {
-      if (!labelRe.test(line)) continue;
-      const m = line.match(/(\d+)\s*(?:a|até|-)?\s*\d*\s*(?=[^\d]*$)/);
-      const direct = line.match(/(\d+)/);
-      const chosen = m ? m[1] : direct && direct[1];
-      if (chosen) {
-        const n = parseInt(chosen, 10);
-        if (n > 0 && n < 100) return n;
+  // O número tem que estar COLADO no rótulo — "3 Quartos", "Quartos: 3" — ou
+  // sozinho numa linha vizinha. Pegar o primeiro número da linha erra feio:
+  // "AOS 01 Bloco D · 120 m²" virava 1 m².
+  function numberNear(lines, labelRe, max) {
+    const limit = max || 99;
+    const val = (raw) => {
+      const n = parseMoney(raw);
+      return n > 0 && n <= limit ? n : 0;
+    };
+    const num = "(\\d{1,5}(?:[.,]\\d{1,2})?)";
+    const label = "(?:" + labelRe.source + ")";
+    const before = new RegExp(num + "\\s*" + label, "i");
+    const after = new RegExp(label + "\\D{0,12}?" + num, "i");
+
+    for (let i = 0; i < lines.length; i++) {
+      if (!labelRe.test(lines[i])) continue;
+      const m = lines[i].match(before) || lines[i].match(after);
+      if (m && val(m[1])) return val(m[1]);
+      // Layout de card: rótulo numa linha, número sozinho na de cima ou de baixo.
+      for (const j of [i + 1, i - 1]) {
+        const near = lines[j];
+        if (near && /^\d{1,5}([.,]\d{1,2})?$/.test(near) && val(near)) return val(near);
       }
     }
     return 0;
@@ -239,6 +255,58 @@
       if (i >= 0) found.splice(i, 1);
     }
     return found;
+  }
+
+  /* ---------------- Localização ---------------- */
+
+  const UF =
+    "AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO";
+
+  // Muitos portais escrevem bairro/cidade/UF no slug da URL:
+  //   /imovel/apartamento-3-quartos-aluguel-octogonal-brasilia-df-aos-01-bloco-d-1310174
+  //                                       ^bairro   ^cidade ^uf ^endereço
+  function slugPlace() {
+    const slug = location.pathname.toLowerCase().split("/").filter(Boolean).pop() || "";
+    const parts = slug.split("-");
+    const start = parts.findIndex((p) => /^(aluguel|venda|locacao|alugar|comprar)$/.test(p));
+    if (start < 0) return null;
+    const ufAt = parts.findIndex((p, i) => i > start && new RegExp("^(" + UF + ")$", "i").test(p));
+    // Precisa sobrar bairro E cidade entre o tipo de negócio e a UF.
+    if (ufAt < start + 3) return null;
+    const title = (s) =>
+      s
+        .replace(/(^|\s)\S/g, (c) => c.toUpperCase())
+        .replace(/\b(De|Do|Da|Dos|Das)\b/g, (w) => w.toLowerCase());
+    return {
+      hood: title(parts.slice(start + 1, ufAt - 1).join(" ")),
+      city: title(parts[ufAt - 1]),
+      uf: parts[ufAt].toUpperCase()
+    };
+  }
+
+  // Sem slug útil, procura um "Brasília - DF" escrito na página.
+  function cityRegion(lines) {
+    const re = new RegExp(
+      "([A-ZÀ-Ú][A-Za-zÀ-ú']+(?:\\s+(?:de|do|da|dos|das|[A-ZÀ-Ú][A-Za-zÀ-ú']+))*)\\s*[-–/,]\\s*(" +
+        UF +
+        ")\\b"
+    );
+    for (const line of lines) {
+      const m = line.match(re);
+      if (m) return m[1].trim() + " - " + m[2];
+    }
+    return "";
+  }
+
+  function completeAddress(address, lines, place) {
+    const parts = [address];
+    if (place) {
+      if (place.hood && !new RegExp(place.hood, "i").test(address)) parts.push(place.hood);
+      parts.push(place.city + " - " + place.uf);
+    } else if (!new RegExp("\\b(" + UF + ")\\b").test(address)) {
+      parts.push(cityRegion(lines));
+    }
+    return parts.map(clean).filter(Boolean).join(", ");
   }
 
   /* ---------------- Fotos ---------------- */
@@ -404,6 +472,8 @@
         address = clean(line) || h1txt;
       }
     }
+    const place = slugPlace();
+    address = completeAddress(address, lines, place);
 
     /* ----- tipo ----- */
     const saysRent = /alugu?el|para alugar|loca[çc][ãa]o|\/m[êe]s|por m[êe]s/i.test(text);
@@ -436,22 +506,27 @@
     /* ----- cômodos ----- */
     const area =
       firstNumber(listing.floorSize && listing.floorSize.value) ||
-      numberNear(lines, /m²|m2|metros|[áa]rea (?:[úu]til|privativa|total)/i) ||
+      numberNear(lines, /m²|m2\b|[áa]rea (?:[úu]til|privativa|total|constru[íi]da)/i, 3000) ||
       fromStates(/^(usablearea|usableareas|areautil|totalarea|floorsize|area)$/i);
     const bedrooms =
       firstNumber(listing.numberOfRooms || listing.numberOfBedrooms) ||
-      numberNear(lines, /quartos?|dormit[óo]rios?|\bdorms?\b/i) ||
+      numberNear(lines, /quartos?|dormit[óo]rios?|\bdorms?\b/i, 20) ||
       fromStates(/^(bedrooms|numberofbedrooms|quartos|dormitorios)$/i);
     const bathrooms =
       firstNumber(listing.numberOfBathroomsTotal || listing.numberOfBathrooms) ||
-      numberNear(lines, /banheiros?|su[íi]tes?\b|lavabo/i) ||
+      numberNear(lines, /banheiros?|lavabos?/i, 20) ||
       fromStates(/^(bathrooms|numberofbathrooms|banheiros)$/i);
     const parking =
-      numberNear(lines, /vagas?|garagem|estacionamento/i) ||
+      numberNear(lines, /vagas?|garagem|estacionamento/i, 20) ||
       fromStates(/^(parkingspaces|parking|vagas|garagem)$/i);
 
     /* ----- apelido ----- */
-    const bairro = (address.split(/[-,–]/).map(clean).filter(Boolean).slice(-2)[0] || "").slice(0, 30);
+    // O bairro do slug é mais confiável que fatiar o endereço montado.
+    const bairro = (
+      (place && place.hood) ||
+      address.split(/[-,–]/).map(clean).filter(Boolean).slice(-2)[0] ||
+      ""
+    ).slice(0, 30);
     const name = clean(
       (bedrooms ? bedrooms + "Q " : "") +
         (bairro || clean(document.title).split(/[|·—-]/)[0] || "Imóvel")
