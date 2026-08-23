@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#fff0f6" />
+  <title>Lista de Compras 🛒 · Crush Games</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet" />
+</head>
+<body class="sl-body">
+  <div class="bg-blobs" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+  </div>
+
+  <div class="topbar">
+    <a class="back-link" href="../index.html">&larr; Voltar</a>
+    <h1>Lista de Compras 🛒</h1>
+  </div>
+
+  <main class="sl-layout">
+    <section class="sl-panel">
+      <div class="sl-status-row">
+        <span id="syncDot" class="sl-dot" aria-hidden="true"></span>
+        <span id="syncText" class="sl-sync">Conectando…</span>
+        <span id="counter" class="sl-counter"></span>
+      </div>
+
+      <form id="addForm" class="sl-add">
+        <div class="sl-add-row">
+          <input id="itemName" class="sl-input" type="text" placeholder="O que falta comprar?"
+                 maxlength="60" autocomplete="off" enterkeyhint="done" />
+          <input id="itemQty" class="sl-qty" type="text" placeholder="Qtd" maxlength="10" autocomplete="off" />
+          <button id="addBtn" class="sl-add-btn" type="submit" aria-label="Adicionar item">+</button>
+        </div>
+        <div id="catPicker" class="sl-cats" role="group" aria-label="Categoria"></div>
+      </form>
+
+      <div id="list" class="sl-list"></div>
+
+      <p id="emptyState" class="empty-note" hidden>
+        Lista vazia! Bora anotar o que falta? 🛒
+      </p>
+
+      <div class="sl-actions">
+        <button id="clearDoneBtn" class="sl-ghost-btn" type="button">Limpar riscados</button>
+        <button id="clearAllBtn" class="sl-ghost-btn danger" type="button">Limpar tudo</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="../js/shopping-list.js"></script>
+</body>
+</html>

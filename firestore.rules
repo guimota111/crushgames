@@ -10,6 +10,11 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Lista de Compras — itens compartilhados
+    match /shoppingList/{docId} {
+      allow read, write: if true;
+    }
+
     // Moving Out — imóveis que estamos avaliando
     match /properties/{docId} {
       allow read, write: if true;
